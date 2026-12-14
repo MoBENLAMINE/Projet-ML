@@ -1,5 +1,5 @@
 """Lancer :  python -m pytest -q"""
-from src.data import synthetique
+from src.synthetic import synthetique
 
 
 def test_synthetique_forme_et_vrais_quantiles():

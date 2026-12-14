@@ -24,6 +24,19 @@ Télécharger le jeu UCI « Diabetes 130-US Hospitals for Years 1999-2008 » (id
     python main.py entrainer --jeu reel --jitter
     python main.py conformel --jeu reel --jitter
 
+## Partie d'Ikram : NGBoost et réseau multi-quantiles
+    python main.py ikram     --jeu synth_hetero
+    python main.py conformel --jeu synth_hetero
+    python main.py ikram     --jeu reel
+    python main.py conformel --jeu reel
+    python main.py ikram     --jeu reel --jitter
+    python main.py conformel --jeu reel --jitter
+
+- `ikram` écrit `results/.../predictions/ngboost_*.csv` et `mlp_*.csv` au même format que LightGBM et QRF.
+- NGBoost : loi log-normale. Réseau : numpy pur, quantiles non croisés par construction.
+- Réglages fixes, entraînement sur le train seulement. Aucun réglage sur calibration ni test.
+- Les jeux synthétiques sont dans `src/synthetic.py`, le jeu réel dans `src/data.py`.
+
 Scénarios synthétiques : synth_constante, synth_hetero, synth_bornee. Graine : 42.
 
 ## Format d'échange

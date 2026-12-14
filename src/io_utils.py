@@ -70,3 +70,13 @@ def lire_predictions(jeu, modele, nom, reference):
     assert np.isfinite(p[QCOLS].to_numpy()).all(), f"{modele}_{nom} : NaN ou infini"
     p[QCOLS] = np.sort(p[QCOLS].to_numpy(), axis=1)   # sécurité : pas de croisement
     return p
+
+
+def ecrire_splits(jeu, parties):
+    """Écrit data/splits/<jeu>_<partie>.csv (train, calib, test)."""
+    d = RACINE / "data" / "splits"
+    d.mkdir(parents=True, exist_ok=True)
+    for nom, df in parties.items():
+        df.to_csv(d / f"{jeu}_{nom}.csv", index=False)
+        print(f"{jeu}_{nom}.csv : {len(df)} lignes")
+

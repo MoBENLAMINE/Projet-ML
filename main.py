@@ -1,9 +1,10 @@
 """Partie de Salma. Usage (depuis le dossier projet-ml) :
     python main.py preparer   --jeu synth     (ou --jeu reel)
     python main.py entrainer  --jeu synth_hetero [--reglage]
+    python main.py ikram      --jeu synth_hetero     (NGBoost et réseau multi-quantiles)
     python main.py conformel  --jeu synth_hetero
     python main.py shap       --jeu reel
-Contrôle des ex æquo : ajouter --jitter à "entrainer" puis "conformel".
+Contrôle des ex æquo : ajouter --jitter à "entrainer", "ikram" ou "conformel".
 """
 import argparse
 import json
@@ -13,10 +14,13 @@ import pandas as pd
 
 from src import conformal as cf
 from src.config import NIVEAUX, QCOLS, QUANTILES, SEED, bornes
-from src.data import preparer_reel, preparer_synthetique
+from src.data import preparer_reel
+from src.synthetic import preparer_synthetique
 from src.io_utils import (dossier_resultats, features, lire_predictions,
                           sauver_predictions, verifier_splits)
 from src.models.lgbm_quantile import LGBMQuantile
+from src.models.mlp_quantiles import MLPQuantiles
+from src.models.ngboost_model import NGBoostQuantiles
 from src.models.qrf import QRF, regler_qrf
 
 from src import metrics as m
@@ -56,6 +60,22 @@ def entrainer(jeu, reglage=False):
     (res / "croisement.txt").write_text(f"LightGBM, % de patients avec croisement avant tri : {taux:.2f}\n")
     print(f"Croisement LightGBM avant tri : {taux:.2f} %")
     return lgbm
+
+
+def entrainer_ikram(jeu):
+    """Partie d'Ikram : NGBoost (log-normal) et réseau multi-quantiles.
+
+    Réglages fixes, entraînement sur le train seulement. Écrit les prédictions au même format
+    que LightGBM et QRF, pour que `conformel` les traite de la même façon.
+    """
+    s = verifier_splits(jeu)
+    X = {n: d[features(jeu)] for n, d in s.items()}
+    tr = s["train"]
+    for nom, modele in (("ngboost", NGBoostQuantiles()), ("mlp", MLPQuantiles())):
+        print(f"Entraînement {nom}...")
+        modele.fit(X["train"], tr.y)
+        for part in ("calib", "test"):
+            sauver_predictions(jeu, nom, part, s[part], modele.predict_quantiles(X[part]))
 
 
 def _groupes(jeu, df):
@@ -166,7 +186,7 @@ def shap_largeur(jeu):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["preparer", "entrainer", "conformel", "shap"])
+    p.add_argument("action", choices=["preparer", "entrainer", "ikram", "conformel", "shap"])
     p.add_argument("--jeu", default="synth_hetero",
                    choices=["synth", "synth_constante", "synth_hetero", "synth_bornee", "reel"])
     p.add_argument("--reglage", action="store_true")
@@ -174,7 +194,7 @@ if __name__ == "__main__":
     a = p.parse_args()
     if a.jitter:
         assert a.jeu in ("reel", "synth_bornee"), "--jitter : seulement pour une cible entière"
-        assert a.action in ("entrainer", "conformel"), "--jitter : entrainer ou conformel"
+        assert a.action in ("entrainer", "ikram", "conformel"), "--jitter : entrainer, ikram ou conformel"
         a.jeu += "_jitter"
     np.random.seed(SEED)
     if a.action == "preparer":
@@ -182,5 +202,6 @@ if __name__ == "__main__":
     else:
         assert a.jeu != "synth", "Choisis un scénario : synth_constante, synth_hetero ou synth_bornee"
         {"entrainer": lambda: entrainer(a.jeu, a.reglage),
+         "ikram": lambda: entrainer_ikram(a.jeu),
          "conformel": lambda: conformel(a.jeu),
          "shap": lambda: shap_largeur(a.jeu)}[a.action]()

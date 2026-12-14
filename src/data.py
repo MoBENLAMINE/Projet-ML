@@ -1,57 +1,16 @@
-"""Préparation des données : jeu réel UCI (Diabetes 130-US, id 296) et jeux synthétiques.
+"""Préparation des données : jeu réel UCI (Diabetes 130-US, id 296).
 
 Sorties : data/splits/<jeu>_{train,calib,test}.csv, contrat lu par src/io_utils.py.
 - Découpage par patient (patient_nbr), graine SEED = 42, aucun patient dans deux parties.
 - Calibration et test : un seul séjour par patient, tiré au hasard avec la graine.
+Les jeux synthétiques sont dans src/synthetic.py.
 """
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
 from sklearn.model_selection import GroupShuffleSplit
 
-from .config import FEATURES_A, QCOLS, QUANTILES, SEED
-from .io_utils import RACINE
-
-SCENARIOS = ("synth_constante", "synth_hetero", "synth_bornee")
-
-
-def _ecrire(jeu, parties):
-    d = RACINE / "data" / "splits"
-    d.mkdir(parents=True, exist_ok=True)
-    for nom, df in parties.items():
-        df.to_csv(d / f"{jeu}_{nom}.csv", index=False)
-        print(f"{jeu}_{nom}.csv : {len(df)} lignes")
-
-
-def synthetique(scenario, n=20000, seed=SEED):
-    """Modèle log-normal du planning (diapo 7). Renvoie aussi les vrais quantiles (vrai_q*)."""
-    rng = np.random.default_rng(seed)
-    A = rng.uniform(20, 90, n)
-    U = rng.binomial(1, 0.4, n)
-    K = rng.poisson(2, n)
-    mu = 0.8 + 0.006 * (A - 50) + 0.3 * U + 0.12 * K
-    if scenario == "synth_constante":
-        sigma = np.full(n, 0.35)       # choix à confirmer avec Ikram
-    else:
-        sigma = 0.2 + 0.004 * np.maximum(A - 50, 0) + 0.15 * U
-    y = np.exp(mu + sigma * rng.standard_normal(n))
-    vrais = np.exp(mu[:, None] + sigma[:, None] * norm.ppf(QUANTILES)[None, :])
-    if scenario == "synth_bornee":
-        # floor(x + 0.5) est croissante : on peut l'appliquer aux quantiles
-        y = np.clip(np.floor(y + 0.5), 1, 14)
-        vrais = np.clip(np.floor(vrais + 0.5), 1, 14)
-    df = pd.DataFrame({"encounter_id": np.arange(n), "patient_nbr": np.arange(n),
-                       "A": A, "U": U, "K": K, "y": y})
-    df[["vrai_" + c for c in QCOLS]] = vrais
-    return df
-
-
-def preparer_synthetique():
-    for sc in SCENARIOS:
-        df = synthetique(sc)
-        a, b = int(0.6 * len(df)), int(0.8 * len(df))
-        _ecrire(sc, {"train": df.iloc[:a], "calib": df.iloc[a:b], "test": df.iloc[b:]})
-
+from .config import FEATURES_A, SEED
+from .io_utils import RACINE, ecrire_splits
 
 def preparer_reel(chemin=None):
     """Lit data/raw/diabetic_data.csv et écrit les splits du jeu 'reel'.
@@ -81,6 +40,6 @@ def preparer_reel(chemin=None):
     def un_sejour(d):   # un séjour tiré au hasard par patient
         return d.sample(frac=1, random_state=SEED).drop_duplicates("patient_nbr").sort_index()
 
-    _ecrire("reel", {"train": df.iloc[i_train],
+    ecrire_splits("reel", {"train": df.iloc[i_train],
                      "calib": un_sejour(reste.iloc[i_cal]),
                      "test": un_sejour(reste.iloc[i_test])})
