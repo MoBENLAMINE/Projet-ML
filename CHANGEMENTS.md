@@ -17,3 +17,14 @@
 
 ## Inchangé
 - Format des prédictions et des intervalles, règles du README, `conformal.py`, `lgbm_quantile.py`, `qrf.py`.
+
+## Consignes du cours (version 4)
+- `src/baselines.py` (nouveau) : baseline médiane globale et régression quantile linéaire (statsmodels), avec `main.py baseline`. Tests dans `tests/test_baselines.py`.
+- `tests/test_fuite.py` (nouveau) : vérifie que les modalités, l'encodage et la standardisation sont appris sur le train seulement.
+- `notebooks/01_exploration.ipynb` (nouveau, exécuté) : analyse exploratoire, figures dans `figures/`.
+- `src/interpretation.py` (nouveau) : SHAP natif LightGBM (pred_contrib) et importance par permutation, avec `main.py interpreter`. Sorties dans `results/interpretation/`.
+- `src/deploiement.py` (nouveau) : artefact du modèle (LightGBM et constantes CQR calibrées sur la calibration), `predire`, avec `main.py deployer`. Artefact dans `models/modele_app.joblib`. Tests dans `tests/test_deploiement.py`.
+- `app.py` (nouveau) : application Streamlit, `streamlit run app.py`.
+- `requirements.txt` : ajout de `ngboost`, `statsmodels`, `streamlit`, `joblib`.
+- `README.md` : réécrit (données, installation, structure, reproduction, méthodes, résultats, absence de fuite, interprétabilité, déploiement).
+

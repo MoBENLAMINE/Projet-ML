@@ -14,6 +14,9 @@ import pandas as pd
 
 from src import conformal as cf
 from src.config import NIVEAUX, QCOLS, QUANTILES, SEED, bornes
+from src.baselines import BaselineLineaire, BaselineMediane
+from src.deploiement import construire_artefact
+from src.interpretation import interpreter
 from src.data import preparer_reel
 from src.synthetic import preparer_synthetique
 from src.io_utils import (dossier_resultats, features, lire_predictions,
@@ -72,6 +75,21 @@ def entrainer_ikram(jeu):
     X = {n: d[features(jeu)] for n, d in s.items()}
     tr = s["train"]
     for nom, modele in (("ngboost", NGBoostQuantiles()), ("mlp", MLPQuantiles())):
+        print(f"Entraînement {nom}...")
+        modele.fit(X["train"], tr.y)
+        for part in ("calib", "test"):
+            sauver_predictions(jeu, nom, part, s[part], modele.predict_quantiles(X[part]))
+
+
+def entrainer_baseline(jeu):
+    """Étape 1 : baselines simples (médiane globale, régression quantile linéaire).
+
+    Elles s'évaluent comme les autres modèles : brut et CQR, pinball, couverture, largeur.
+    """
+    s = verifier_splits(jeu)
+    X = {n: d[features(jeu)] for n, d in s.items()}
+    tr = s["train"]
+    for nom, modele in (("baseline_mediane", BaselineMediane()), ("baseline_lineaire", BaselineLineaire())):
         print(f"Entraînement {nom}...")
         modele.fit(X["train"], tr.y)
         for part in ("calib", "test"):
@@ -186,7 +204,7 @@ def shap_largeur(jeu):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["preparer", "entrainer", "ikram", "conformel", "shap"])
+    p.add_argument("action", choices=["preparer", "entrainer", "ikram", "baseline", "conformel", "shap", "interpreter", "deployer"])
     p.add_argument("--jeu", default="synth_hetero",
                    choices=["synth", "synth_constante", "synth_hetero", "synth_bornee", "reel"])
     p.add_argument("--reglage", action="store_true")
@@ -194,7 +212,7 @@ if __name__ == "__main__":
     a = p.parse_args()
     if a.jitter:
         assert a.jeu in ("reel", "synth_bornee"), "--jitter : seulement pour une cible entière"
-        assert a.action in ("entrainer", "ikram", "conformel"), "--jitter : entrainer, ikram ou conformel"
+        assert a.action in ("entrainer", "ikram", "baseline", "conformel", "deployer"), "--jitter : entrainer, ikram, baseline, conformel ou deployer"
         a.jeu += "_jitter"
     np.random.seed(SEED)
     if a.action == "preparer":
@@ -203,5 +221,8 @@ if __name__ == "__main__":
         assert a.jeu != "synth", "Choisis un scénario : synth_constante, synth_hetero ou synth_bornee"
         {"entrainer": lambda: entrainer(a.jeu, a.reglage),
          "ikram": lambda: entrainer_ikram(a.jeu),
+         "baseline": lambda: entrainer_baseline(a.jeu),
+         "interpreter": lambda: interpreter(a.jeu),
+         "deployer": lambda: print("Modèle sauvegardé :", construire_artefact(a.jeu)["Q"]),
          "conformel": lambda: conformel(a.jeu),
          "shap": lambda: shap_largeur(a.jeu)}[a.action]()
