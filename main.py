@@ -74,9 +74,16 @@ def entrainer_ikram(jeu):
     s = verifier_splits(jeu)
     X = {n: d[features(jeu)] for n, d in s.items()}
     tr = s["train"]
-    for nom, modele in (("ngboost", NGBoostQuantiles()), ("mlp", MLPQuantiles())):
+    # ngboost = loi log-normale (nom conservé), ngboost_normal = comparaison avec la loi normale
+    for nom, modele in (("ngboost", NGBoostQuantiles("lognormal")),
+                        ("ngboost_normal", NGBoostQuantiles("normal")),
+                        ("mlp", MLPQuantiles())):
         print(f"Entraînement {nom}...")
-        modele.fit(X["train"], tr.y)
+        if nom == "mlp":      # validation tirée du train, par patient
+            modele.fit(X["train"], tr.y, groupes=tr.patient_nbr)
+            print(f"  early stopping : epoque retenue {modele.epoque_retenue_} sur {len(modele.historique_)} faites")
+        else:
+            modele.fit(X["train"], tr.y)
         for part in ("calib", "test"):
             sauver_predictions(jeu, nom, part, s[part], modele.predict_quantiles(X[part]))
 
