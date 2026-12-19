@@ -1,0 +1,139 @@
+% Partie 3 : Baselines et métriques (Mohammed)
+\chapter{Baselines et métriques}
+\label{ch:baselines}
+
+Avant les modèles avancés, il faut un point de comparaison : une méthode simple, dont tout modèle plus
+complexe doit faire mieux pour justifier sa complexité. Il faut aussi des mesures qui permettent de
+comparer des intervalles. Cette partie présente les deux.
+
+\section{Notations}
+
+Pour un patient de variables $x$, chaque modèle prédit cinq quantiles conditionnels de la durée :
+$\hat q_{0,05}(x)$, $\hat q_{0,10}(x)$, $\hat q_{0,50}(x)$, $\hat q_{0,90}(x)$ et $\hat q_{0,95}(x)$. Le
+quantile d'ordre $\tau$ de la loi de $Y$ sachant $X=x$ est
+\[
+  q_\tau(x) = \inf\{\, y : \P(Y \leq y \mid X = x) \geq \tau \,\}.
+\]
+L'intervalle à 80~\% est $[\hat q_{0,10}(x)\,;\,\hat q_{0,90}(x)]$, celui à 90~\% est
+$[\hat q_{0,05}(x)\,;\,\hat q_{0,95}(x)]$. Ces intervalles \og bruts\fg{} sont ensuite recalés par la
+prédiction conforme (partie~\ref{ch:conforme}). Toutes les baselines produisent les cinq quantiles au
+même format que les modèles avancés, et passent par la même chaîne de calibration et d'évaluation.
+
+\section{Les baselines}
+
+\subsection{Baseline médiane : aucun modèle}
+
+La première baseline n'utilise aucune variable. Elle calcule les quantiles empiriques de la durée sur
+l'entraînement et donne le même intervalle à tous les patients. Sans jitter, c'est l'intervalle
+$[1\,;\,9]$ jours à 80~\% : 10~\% des séjours durent 1 jour ou moins, 90~\% durent 9 jours ou moins.
+
+Cette baseline répond à la question : \emph{que gagne-t-on à utiliser les variables du patient ?} Tout
+modèle qui ne la bat pas n'apporte rien. Elle a aussi une propriété utile : recalée par CQR, elle
+atteint la couverture visée, comme les autres. La différence se lit donc sur la largeur et le score
+d'intervalle.
+
+\subsection{Baseline linéaire : la régression quantile linéaire}
+
+La seconde baseline est la régression quantile linéaire \cite{koenker1978}. Pour chaque ordre $\tau$,
+elle cherche un vecteur de coefficients $\beta_\tau$ tel que $q_\tau(x) = x^\top \beta_\tau$, en
+minimisant la perte pinball (section~\ref{sec:pinball}) sur l'entraînement :
+\[
+  \hat\beta_\tau = \arg\min_{\beta} \; \sum_{i=1}^{n} \rho_\tau\bigl(y_i - x_i^\top \beta\bigr).
+\]
+Là où la régression linéaire classique ne décrit que la moyenne conditionnelle, avec un seul vecteur
+$\beta$, la régression quantile estime un vecteur par quantile : l'effet d'une variable peut différer en
+bas et en haut de la distribution, et l'intervalle peut s'élargir pour certains profils de patients.
+
+Mise en œuvre (\texttt{src/baselines.py}) :
+\begin{itemize}
+  \item les variables catégorielles sont encodées en one-hot, les modalités rares regroupées ; les
+        variables sont ensuite standardisées. Encodage, moyennes et écarts-types sont appris sur
+        l'entraînement seulement ;
+  \item un modèle par quantile, estimé par \texttt{QuantReg} de statsmodels (méthode des moindres carrés
+        repondérés itératifs, 2000 itérations au plus) ;
+  \item les cinq quantiles prédits sont triés pour chaque patient, ce qui évite qu'ils se croisent.
+\end{itemize}
+Cette baseline répond à une seconde question : \emph{les modèles non linéaires apportent-ils quelque
+chose par rapport à un modèle linéaire ?}
+
+\section{Les métriques}
+
+Nous évaluons les modèles sur le test, avec quatre métriques complémentaires, codées dans
+\texttt{src/metrics.py} et testées dans \texttt{tests/test\_metrics.py}. Les observations du test sont
+notées $(x_i, y_i)$, $i = 1, \dots, n$.
+
+\subsection{La perte pinball}
+\label{sec:pinball}
+
+La perte pinball mesure la qualité d'un quantile prédit. Pour l'ordre $\tau$ et une erreur
+$u = y - \hat q$ :
+\[
+  \rho_\tau(u) = u\,\bigl(\tau - \ind\{u < 0\}\bigr) =
+  \begin{cases}
+    \tau\, u & \text{si } u \geq 0 \text{ (le quantile sous-estime)},\\
+    (1-\tau)\,|u| & \text{si } u < 0 \text{ (le quantile surestime)}.
+  \end{cases}
+\]
+La perte est asymétrique : pour $\tau = 0{,}9$, sous-estimer coûte neuf fois plus que surestimer. Son
+espérance est minimale exactement au vrai quantile d'ordre $\tau$, ce qui en fait la perte naturelle de
+la régression quantile. Nous rapportons la moyenne sur le test,
+$\frac{1}{n}\sum_i \rho_\tau(y_i - \hat q_\tau(x_i))$, pour chacun des cinq quantiles. Plus elle est
+petite, mieux c'est.
+
+\subsection{La couverture empirique}
+\label{sec:couverture}
+
+La couverture est la part des patients du test dont la durée tombe dans l'intervalle :
+\[
+  \widehat{\mathrm{Cov}} = \frac{1}{n}\sum_{i=1}^{n} \ind\{\lo(x_i) \leq y_i \leq \hi(x_i)\}.
+\]
+Elle doit être proche de $1-\alpha$ : 0,80 ou 0,90. Avec $n = 14\,304$ patients, l'écart-type
+d'échantillonnage d'une couverture de 0,80 vaut $\sqrt{0{,}8 \times 0{,}2 / 14\,304} \approx 0{,}003$ :
+un écart de moins de 0,01 à la cible n'est pas significatif. La couverture seule ne suffit pas :
+l'intervalle $[1\,;\,14]$ a une couverture de 1.
+
+\subsection{La largeur moyenne}
+
+La largeur moyenne, $\frac{1}{n}\sum_i \bigl(\hi(x_i) - \lo(x_i)\bigr)$, est exprimée en jours. À
+couverture égale, un intervalle plus étroit est plus utile pour planifier les lits.
+
+\subsection{Le score d'intervalle (Winkler)}
+
+Le score d'intervalle de Winkler \cite{winkler1972, gneiting2007} combine couverture et largeur en un seul
+nombre. Pour un intervalle de niveau $1-\alpha$ :
+\[
+  S_\alpha(\lo, \hi; y) = (\hi - \lo)
+  + \frac{2}{\alpha}\,(\lo - y)\,\ind\{y < \lo\}
+  + \frac{2}{\alpha}\,(y - \hi)\,\ind\{y > \hi\}.
+\]
+Le premier terme pénalise la largeur, les deux autres les patients manqués, proportionnellement à la
+distance de leur durée à l'intervalle. À 80~\%, chaque jour hors de l'intervalle coûte
+$2/0{,}2 = 10$ jours de largeur. Le score est \emph{propre} : son espérance est minimale quand $\lo$ et
+$\hi$ sont les vrais quantiles d'ordre $\alpha/2$ et $1-\alpha/2$. Nous rapportons sa moyenne sur le test.
+Plus il est petit, mieux c'est. C'est notre critère principal pour comparer les méthodes.
+
+\subsection{La couverture par sous-groupes}
+
+La garantie conforme est marginale. Pour voir si elle tient aussi dans chaque sous-population, nous
+calculons couverture et largeur par tranche d'âge (moins de 40 ans, 40--59, 60--69, 70--79, 80 ans et
+plus) et par type d'admission (fonction \texttt{couverture\_par\_groupe}).
+
+\section{Récapitulatif}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}lXl@{}}
+    \toprule
+    Métrique & Ce qu'elle mesure & Objectif \\
+    \midrule
+    Pinball (par quantile) & qualité de chaque quantile prédit & le plus petit possible \\
+    Couverture & part des durées dans l'intervalle & proche de 0,80 ou 0,90 \\
+    Largeur moyenne & précision de l'intervalle, en jours & la plus petite, à couverture égale \\
+    Score d'intervalle & largeur + pénalité des patients manqués & le plus petit possible \\
+    Couverture par groupe & tenue de la garantie dans chaque sous-population & proche de la cible partout \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Les métriques d'évaluation.}
+  \label{tab:metriques}
+\end{table}

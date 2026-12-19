@@ -1,0 +1,79 @@
+% Rapport du projet ML : durée de séjour hospitalier avec intervalles de prédiction calibrés.
+% Compilation (depuis le dossier rapport/) :  latexmk -pdf main.tex
+% Les figures et tableaux de la partie de Mohammed sont produits par figures_rapport.py.
+\documentclass[11pt,a4paper]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{csquotes}
+\usepackage{amsthm}
+\usepackage{listings}
+\usepackage{hyperref}
+
+% Environnements utilisés dans les chapitres de Salma et d'Ikram
+\lstset{basicstyle=\ttfamily\footnotesize, keywordstyle=\color{blue}\bfseries,
+        commentstyle=\color{gray}, stringstyle=\color{red}, breaklines=true, frame=single,
+        numbers=left, numberstyle=\tiny, language=Python, showstringspaces=false,
+        literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ç}{{\c{c}}}1 {ê}{{\^e}}1 {É}{{\'E}}1
+                 {ô}{{\^o}}1 {î}{{\^i}}1 {ù}{{\`u}}1 {û}{{\^u}}1 {œ}{{\oe}}1 {æ}{{\ae}}1}
+\newtheorem{theorem}{Théorème}[chapter]
+\newtheorem{definition}{Définition}[chapter]
+\newtheorem{remark}{Remarque}[chapter]
+
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black,
+            pdftitle={Durée de séjour hospitalier : intervalles de prédiction calibrés}}
+\addto\captionsfrench{\renewcommand{\tablename}{Tableau}\renewcommand{\listtablename}{Liste des tableaux}}
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt}
+\captionsetup{font=small, labelfont=bf}
+
+% Inclure un tableau généré dans un tabular (\input y casserait \bottomrule)
+\makeatletter\newcommand{\tableau}[1]{\@@input tableaux/#1.tex }\makeatother
+
+% Notations communes à toutes les parties
+\newcommand{\lo}{\ell}
+\newcommand{\hi}{u}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\E}{\mathbb{E}}
+\renewcommand{\P}{\mathbb{P}}
+% Emplacement à remplir par un autre membre de l'équipe
+\newcommand{\afaire}[1]{\begin{center}\fcolorbox{orange}{orange!10}{\parbox{0.9\linewidth}{\small\textbf{À rédiger :} #1}}\end{center}}
+
+\begin{document}
+
+% ------------------------------------------------------------------ page de garde (Mohammed)
+\input{sections/00_page_de_garde}
+
+% ------------------------------------------------------------------ plan (Mohammed)
+\tableofcontents
+\listoffigures
+\listoftables
+
+% ------------------------------------------------------------------ corps du rapport
+\input{sections/00_introduction}        % Mohammed
+\input{sections/01_problematique}       % Mohammed
+\input{sections/02_donnees}             % Mohammed
+\input{sections/03_baselines_metriques} % Mohammed
+\input{sections/04_regression_quantile} % Salma
+\input{sections/05_prediction_conforme} % Salma
+\input{sections/06_modeles_probabilistes} % Ikram
+\input{sections/07_scenarios_synthetiques} % Ikram
+\input{sections/08_streamlit}           % Salma
+\input{sections/09_resultats}           % Mohammed
+\input{sections/10_conclusion}          % Ikram
+
+\input{sections/references}
+
+\end{document}

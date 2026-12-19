@@ -1,0 +1,53 @@
+% Introduction (Mohammed)
+\chapter*{Introduction}
+\addcontentsline{toc}{chapter}{Introduction}
+\markboth{Introduction}{Introduction}
+
+\paragraph{Le contexte hospitalier.}
+La durée de séjour est l'une des grandeurs qui pèsent le plus sur l'organisation d'un hôpital. Chaque
+patient admis occupe un lit pendant un nombre de jours inconnu au moment de l'admission. Or c'est à ce
+moment que le service doit décider : combien de lits seront libres dans trois jours, combien d'infirmiers
+prévoir le week-end, quels patients préparer pour une sortie ou un transfert. Une estimation de la durée
+dès l'admission aide à anticiper l'occupation des lits, à répartir le personnel avant les pics de charge
+et à repérer tôt les séjours longs, qui mobilisent davantage de soins.
+
+\paragraph{Ce qu'une prédiction ponctuelle ne dit pas.}
+Prédire \og ce patient restera 4 jours\fg{} ne suffit pas. Deux patients peuvent avoir la même durée
+prédite et des incertitudes très différentes : pour l'un, 3 à 5 jours ; pour l'autre, 1 à 12 jours. Pour
+planifier des lits, c'est cette incertitude qui compte. Ce qu'il faut, c'est une \emph{plage} de jours qui
+contient la vraie durée avec une probabilité annoncée, par exemple 80~\% ou 90~\%, et dont on peut
+vérifier qu'elle tient sa promesse sur de nouveaux patients.
+
+\paragraph{Notre démarche.}
+Nous travaillons sur le jeu public UCI \emph{Diabetes 130-US Hospitals for Years 1999--2008}
+\cite{strack2014}, soit 101\,766 séjours de patients diabétiques dans 130 hôpitaux américains. La cible
+est la durée de séjour, \texttt{time\_in\_hospital}, de 1 à 14 jours. Nous n'utilisons que les variables
+connues à l'admission, pour que le modèle soit utilisable au moment où la décision se prend. La démarche
+suit cinq étapes :
+\begin{enumerate}
+  \item deux \textbf{baselines} : une médiane globale sans variable et une régression quantile linéaire ;
+  \item la \textbf{régression quantile} par arbres : LightGBM avec perte quantile et forêts de régression
+        quantile (QRF) ;
+  \item des \textbf{modèles probabilistes} : NGBoost, qui prédit une loi complète, et un réseau de neurones
+        multi-quantiles ;
+  \item la \textbf{prédiction conforme} : la régression quantile conformelle (CQR), qui garantit la
+        couverture visée, comparée à l'intervalle conforme simple (\emph{split conformal}) ;
+  \item l'\textbf{analyse de la couverture par sous-groupes} (âge, type d'admission).
+\end{enumerate}
+Des jeux \textbf{synthétiques}, dont la vraie loi est connue, servent à contrôler les méthodes. Les modèles
+sont évalués par la perte pinball, la couverture empirique, la largeur moyenne des intervalles et le
+score d'intervalle de Winkler. Une application Streamlit permet enfin d'obtenir les intervalles pour un
+nouveau patient.
+
+\paragraph{Organisation du rapport.}
+La partie~\ref{ch:problematique} pose le problème et la garantie recherchée. La
+partie~\ref{ch:donnees} décrit les données et le protocole de découpage. La partie~\ref{ch:baselines}
+présente les baselines et les métriques. Les parties~\ref{ch:quantile} à \ref{ch:synthetique} exposent
+les méthodes : régression quantile, prédiction conforme, modèles probabilistes et scénarios synthétiques.
+La partie~\ref{ch:streamlit} présente l'application. La partie~\ref{ch:resultats} rassemble et discute
+les résultats, et la partie~\ref{ch:conclusion} conclut.
+
+\paragraph{Code et reproductibilité.}
+Tout le code est en Python (scikit-learn, LightGBM, quantile-forest, NGBoost, statsmodels, MAPIE,
+Streamlit) et se trouve dans le dépôt Git de l'équipe. Le fichier \texttt{README.md} donne l'ordre des
+commandes pour reproduire chaque tableau, avec une graine fixée à 42.

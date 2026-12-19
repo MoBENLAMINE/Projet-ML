@@ -1,0 +1,220 @@
+% Partie 2 : Données (Mohammed)
+\chapter{Données}
+\label{ch:donnees}
+
+\section{Le jeu UCI Diabetes 130-US}
+
+Nous utilisons le jeu \emph{Diabetes 130-US Hospitals for Years 1999--2008}, publié sur le dépôt UCI
+(identifiant 296, licence CC BY 4.0) \cite{strack2014}. Il décrit des séjours hospitaliers de patients
+diabétiques dans 130 hôpitaux américains, de 1999 à 2008. Chaque ligne est un séjour, avec :
+\begin{itemize}
+  \item un identifiant de séjour (\texttt{encounter\_id}) et un identifiant de patient
+        (\texttt{patient\_nbr}) ;
+  \item des caractéristiques du patient : origine, sexe, tranche d'âge de 10 ans, poids ;
+  \item les conditions d'admission : type et source d'admission, assureur, spécialité du médecin
+        admettant ;
+  \item l'historique de l'année précédente : nombre de visites ambulatoires, de passages aux urgences et de
+        séjours hospitaliers ;
+  \item ce qui se passe pendant le séjour : examens de laboratoire, actes, médicaments, diagnostics,
+        mode de sortie ;
+  \item la cible \texttt{time\_in\_hospital}, la durée du séjour en jours.
+\end{itemize}
+Le fichier \texttt{diabetic\_data.csv} compte \textbf{101\,766 séjours}, \textbf{50 colonnes} et
+\textbf{71\,518 patients} distincts. Le fichier \texttt{IDS\_mapping.csv} donne le libellé des codes
+d'admission et de sortie. Les deux fichiers sont fournis dans le dépôt, dans \texttt{data/raw/}.
+
+\section{Analyse exploratoire}
+
+L'analyse exploratoire (notebook \texttt{01\_exploration.ipynb}) décrit les données avant toute
+modélisation. Elle ne sert à aucun réglage.
+
+\subsection{La cible}
+
+La durée de séjour (figure~\ref{fig:cible}) a une moyenne de 4,40 jours, un écart-type de 2,99 jours et une
+médiane de 4 jours. La moitié des séjours dure de 2 à 6 jours. La distribution est asymétrique à droite
+(coefficient d'asymétrie 1,13) : les séjours de 1 à 3 jours représentent 48~\% du total, ceux de 10 jours
+ou plus 7,7~\%. La durée est un entier : les mêmes valeurs se répètent très souvent, d'où les ex æquo
+traités par le jitter.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{cible.pdf}
+  \caption{Distribution de la durée de séjour sur les 101\,766 séjours.}
+  \label{fig:cible}
+\end{figure}
+
+\subsection{Valeurs manquantes}
+
+Les valeurs manquantes sont codées \og ?\fg{} dans le fichier. Trois colonnes sont très incomplètes
+(figure~\ref{fig:manquants}) : le poids (96,9~\%), la spécialité du médecin (49,1~\%) et l'assureur
+(39,6~\%). Le poids n'est pas utilisé. Pour la spécialité et l'assureur, l'absence est elle-même une
+information (un patient sans assureur renseigné n'est pas un patient quelconque) : la valeur manquante
+devient une modalité à part, \og Inconnu\fg{}. Cette règle s'applique ligne par ligne et n'apprend rien
+des données, elle ne crée donc pas de fuite.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.7\linewidth]{manquants.pdf}
+  \caption{Part de valeurs manquantes par colonne (colonnes ayant au moins une valeur manquante).}
+  \label{fig:manquants}
+\end{figure}
+
+\subsection{Durée selon l'âge et le type d'admission}
+
+La durée moyenne croît avec l'âge, de 2,6 jours avant 10 ans à 4,8 jours entre 80 et 90 ans
+(figure~\ref{fig:age_admission}). Elle varie peu selon le type d'admission : 4,4 jours pour les urgences
+(53~\% des séjours), 4,6 pour les admissions urgentes, 4,3 pour les admissions programmées. Ces deux
+variables définissent les sous-groupes de l'analyse de couverture conditionnelle
+(section~\ref{sec:groupes}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{age_admission.pdf}
+  \caption{Durée moyenne de séjour par tranche d'âge (à gauche) et par type d'admission (à droite, types
+           d'au moins 100 séjours).}
+  \label{fig:age_admission}
+\end{figure}
+
+\subsection{Liens avec la durée}
+
+Les liens entre les variables numériques et la durée sont faibles. Sur le train, la corrélation de
+Spearman vaut 0,12 pour l'âge, 0,10 pour le nombre de séjours hospitaliers antérieurs, et elle est
+quasi nulle pour les visites ambulatoires et les passages aux urgences. Aucune variable seule n'explique
+la durée. C'est attendu, et c'est la raison pour laquelle nous cherchons un intervalle plutôt qu'une
+valeur unique : une part importante de la variabilité de la durée restera inexpliquée.
+
+\subsection{Plusieurs séjours par patient}
+
+23,5~\% des patients ont plusieurs séjours dans le fichier. Deux séjours d'un même patient se
+ressemblent : si on les répartissait au hasard entre entraînement et test, le modèle \og reconnaîtrait\fg{}
+le patient et l'évaluation serait trop optimiste. Le découpage se fait donc \emph{par patient}.
+
+\section{Variables retenues : seulement ce qui est connu à l'admission}
+
+Le modèle doit servir au moment de l'admission. Nous ne gardons donc que les dix variables connues à ce
+moment (tableau~\ref{tab:variables}). Les examens de laboratoire, les actes, les médicaments, les
+diagnostics et le mode de sortie ne sont connus qu'en cours ou en fin de séjour : les utiliser ferait
+fuiter de l'information du futur. Ils sont listés dans \texttt{config.INTERDITES}, et la fonction
+\texttt{io\_utils.features} lève une erreur si l'un d'eux apparaît parmi les variables d'un modèle.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}llX@{}}
+    \toprule
+    Variable & Type & Description \\
+    \midrule
+    \texttt{race} & catégorielle & origine (6 modalités, dont Inconnu) \\
+    \texttt{gender} & catégorielle & sexe \\
+    \texttt{age} & ordinale & tranche d'âge de 10 ans, codée de 0 ({[0--10)}) à 9 ({[90--100)}) \\
+    \texttt{admission\_type\_id} & catégorielle & type d'admission : urgence, urgent, programmée\ldots \\
+    \texttt{admission\_source\_id} & catégorielle & source : médecin traitant, urgences, transfert\ldots{} (17 codes) \\
+    \texttt{payer\_code} & catégorielle & assureur (17 modalités, dont Inconnu) \\
+    \texttt{medical\_specialty} & catégorielle & spécialité du médecin admettant (69 modalités, dont Inconnu) \\
+    \texttt{number\_outpatient} & entière & visites ambulatoires de l'année précédente \\
+    \texttt{number\_emergency} & entière & passages aux urgences de l'année précédente \\
+    \texttt{number\_inpatient} & entière & séjours hospitaliers de l'année précédente \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Les dix variables connues à l'admission, utilisées par tous les modèles.}
+  \label{tab:variables}
+\end{table}
+
+Les codes d'admission sont des catégories, pas des nombres : le type 3 n'est pas \og plus grand\fg{} que
+le type 1. Ils sont traités comme catégoriels par tous les modèles.
+
+\section{Découpage par patient, sans fuite}
+\label{sec:decoupage}
+
+\subsection{Trois parties}
+
+Les patients sont répartis au hasard en trois parties, avec la graine 42 (\texttt{GroupShuffleSplit} de
+scikit-learn, groupé par \texttt{patient\_nbr}) :
+\begin{itemize}
+  \item \textbf{entraînement} (60~\% des patients) : apprendre les modèles et régler leurs
+        hyperparamètres ;
+  \item \textbf{calibration} (20~\%) : calculer les constantes de la prédiction conforme ;
+  \item \textbf{test} (20~\%) : évaluer, et rien d'autre.
+\end{itemize}
+Tous les séjours d'un même patient sont dans la même partie. En calibration et en test, nous ne gardons
+qu'\emph{un seul séjour par patient}, tiré au hasard : chaque patient compte une fois dans l'évaluation, et
+les observations y sont indépendantes, comme le demande la prédiction conforme. Le
+tableau~\ref{tab:splits} donne les effectifs.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Partie & Séjours & Patients & Durée moyenne (j) & Médiane (j) \\
+    \midrule
+    \tableau{splits}
+    \bottomrule
+  \end{tabular}
+  \caption{Effectifs des trois parties du jeu réel.}
+  \label{tab:splits}
+\end{table}
+
+\subsection{Les parties sont-elles comparables ?}
+
+Les durées moyennes sont proches : 4,40 jours en entraînement, 4,31 en calibration, 4,30 en test. Le test
+de Kolmogorov-Smirnov entre entraînement et test donne une p-valeur de 0,009 : les deux distributions ne
+sont pas exactement identiques. L'écart est attendu : l'entraînement garde tous les séjours, y compris
+les séjours répétés des patients souvent hospitalisés, alors que calibration et test n'en gardent qu'un
+par patient. Ce qui compte pour la prédiction conforme, c'est que la calibration et le test soient
+échangeables. C'est le cas : entre ces deux parties, le test de Kolmogorov-Smirnov donne une p-valeur de
+0,999.
+
+\subsection{Pas de fuite de prétraitement}
+
+Chaque transformation qui apprend quelque chose des données est ajustée sur l'entraînement seulement
+(tableau~\ref{tab:fuite}). Le test ne sert à aucun réglage, la calibration non plus : elle ne sert qu'à
+calculer les constantes conformes.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    Étape & Où dans le code & Ajustée sur \\
+    \midrule
+    Modalités des catégories (LightGBM) & \texttt{LGBMQuantile.\_preparer} & entraînement \\
+    One-hot et modalités rares (autres modèles) & \texttt{Encodeur.fit} & entraînement \\
+    Standardisation (réseau, régression linéaire) & \texttt{fit} des modèles & entraînement \\
+    Réglage des hyperparamètres (LightGBM, QRF) & validation croisée groupée & entraînement \\
+    Constantes de la prédiction conforme & \texttt{conformal.py} & calibration \\
+    \bottomrule
+  \end{tabular}
+  \caption{Ce que chaque étape apprend, et sur quelle partie.}
+  \label{tab:fuite}
+\end{table}
+
+Le fichier \texttt{tests/test\_fuite.py} le vérifie automatiquement : une modalité qui n'apparaît qu'au
+test n'est pas apprise par l'encodeur, les moyennes de standardisation sont celles de l'entraînement, et
+prédire sur le test ne modifie pas un modèle déjà entraîné. La fonction \texttt{verifier\_splits}
+contrôle en plus qu'aucun patient n'est partagé entre deux parties.
+
+\section{Le traitement des ex æquo : le jitter}
+\label{sec:jitter}
+
+La durée étant un entier de 1 à 14, de nombreux patients ont exactement la même durée, et les bornes
+prédites tombent souvent sur des valeurs entières. Comme une borne est incluse dans l'intervalle, un
+patient dont la durée est égale à la borne est compté comme couvert. La couverture mesurée est alors
+trop élevée, et la calibration conforme ne peut plus rien corriger : sans jitter, LightGBM donne
+exactement les mêmes bornes avant et après CQR (section~\ref{sec:sans_jitter}).
+
+Pour lever ces ex æquo, nous ajoutons à la durée un bruit uniforme sur $[-0{,}5\,;\,0{,}5]$, tiré une
+fois pour toutes avec une graine fixe par partie (42, 43 et 44 pour l'entraînement, la calibration et le
+test ; option \texttt{--jitter}). Une durée de 4 jours devient un point de
+$[3{,}5\,;\,4{,}5]$, les bornes physiques deviennent $[0{,}5\,;\,14{,}5]$, et la cible devient continue.
+C'est une astuce technique classique pour les cibles discrètes : elle ne change ni l'ordre des durées ni
+leur moyenne, mais les intervalles portent sur la durée bruitée. Les tableaux de référence de la
+partie~\ref{ch:resultats} sont calculés avec le jitter ; les résultats sans jitter sont donnés pour
+comparaison.
+
+\section{Données synthétiques}
+
+En plus du jeu réel, l'équipe a généré des jeux synthétiques dont les vrais quantiles sont connus, avec
+une variance de la durée qui dépend des variables (hétéroscédasticité). Ils servent à vérifier que les
+méthodes retrouvent la vraie loi et que la CQR ramène la couverture à sa valeur nominale. Ils sont
+présentés en partie~\ref{ch:synthetique}.

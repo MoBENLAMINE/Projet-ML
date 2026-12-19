@@ -1,0 +1,329 @@
+% Partie 9 : Résultats (Mohammed)
+% Tous les tableaux viennent de rapport/tableaux/, produits par figures_rapport.py à partir de results/.
+\chapter{Résultats}
+\label{ch:resultats}
+
+\section{Protocole}
+
+Tous les résultats portent sur le \textbf{jeu de test} : 14\,304 patients, un séjour chacun, jamais
+utilisés pour apprendre ni pour régler quoi que ce soit. Les modèles sont entraînés sur l'entraînement
+avec leurs réglages par défaut ; les constantes conformes sont calculées sur la calibration. Les
+tableaux de référence sont calculés avec le jitter (section~\ref{sec:jitter}) ; la
+section~\ref{sec:sans_jitter} montre ce qui change sans lui. Pour chaque modèle, nous comparons :
+\begin{itemize}
+  \item l'intervalle \textbf{brut}, formé des quantiles prédits par le modèle ;
+  \item l'intervalle \textbf{CQR}, recalé par la régression quantile conformelle ;
+  \item pour LightGBM, l'intervalle \textbf{split conformal}, $\hat q_{0,50}(x) \pm Q$, de même
+        demi-largeur pour tous les patients.
+\end{itemize}
+Rappel : avec 14\,304 patients, un écart de couverture de moins de 0,01 à la cible n'est pas
+significatif (section~\ref{sec:couverture}).
+
+\section{Intervalles à 80~\% et à 90~\%}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}llccc@{}}
+    \toprule
+    Modèle & Intervalle & Couverture & Largeur (j) & Score d'intervalle \\
+    \midrule
+    \tableau{resultats_80}
+    \bottomrule
+  \end{tabular}
+  \caption{Intervalles à 80~\% sur le test (cible de couverture 0,80). En gras, le meilleur score
+           d'intervalle après CQR.}
+  \label{tab:res80}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}llccc@{}}
+    \toprule
+    Modèle & Intervalle & Couverture & Largeur (j) & Score d'intervalle \\
+    \midrule
+    \tableau{resultats_90}
+    \bottomrule
+  \end{tabular}
+  \caption{Intervalles à 90~\% sur le test (cible de couverture 0,90).}
+  \label{tab:res90}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{resultats_cqr.pdf}
+  \caption{Couverture, largeur et score d'intervalle après CQR, à 80~\% (en haut) et à 90~\% (en bas). La
+           ligne pointillée marque la couverture visée.}
+  \label{fig:resultats}
+\end{figure}
+
+Les tableaux~\ref{tab:res80} et~\ref{tab:res90} et la figure~\ref{fig:resultats} conduisent à quatre
+constats.
+
+\paragraph{1. Après CQR, la couverture est tenue par tous les modèles.}
+À 80~\%, la couverture CQR va de 0,796 à 0,802 ; à 90~\%, de 0,896 à 0,900. Tous les modèles, baselines
+comprises, sont à moins de 0,01 de la cible. C'est la garantie de la prédiction conforme : elle vaut
+quel que soit le modèle utilisé pour produire les quantiles.
+
+\paragraph{2. Les quantiles bruts ne garantissent rien.}
+Avant calibration, la couverture dépend du modèle. LightGBM est trop étroit (0,786 à 80~\%, 0,891 à
+90~\%), NGBoost aussi (0,784 à 80~\%), le réseau surtout à 90~\% (0,883). La QRF est au contraire
+bien calibrée d'emblée (0,798 et 0,901). La CQR corrige ces écarts dans le bon sens : elle élargit un peu
+les intervalles trop étroits (LightGBM : de 6,95 à 7,07 jours à 80~\%) et laisse presque inchangés ceux
+qui étaient déjà justes. La correction est faible parce que les modèles étaient déjà presque calibrés :
+l'apport de la CQR est d'abord la \emph{garantie}, plus que le changement de largeur.
+
+\paragraph{3. LightGBM avec CQR a le meilleur score, mais l'écart avec la baseline linéaire est faible.}
+Le meilleur score d'intervalle est celui de LightGBM avec CQR : 9,65 à 80~\% et 11,19 à 90~\%. La
+baseline médiane, sans variable, est nettement moins bonne (10,09 et 11,61) : utiliser les variables du
+patient réduit le score d'environ 4~\%. En revanche, la régression quantile linéaire est très proche
+(9,72 et 11,26), et la QRF (9,71) et NGBoost (9,69) sont entre les deux. Avec les dix variables connues
+à l'admission, les modèles non linéaires n'apportent qu'un gain modeste sur un modèle linéaire. Une
+grande part de la variabilité de la durée reste inexpliquée par ces variables, quel que soit le modèle.
+
+\paragraph{4. Le split conformal est plus étroit, mais moins bon.}
+Le split conformal donne les intervalles les plus étroits (6,01 jours à 80~\%, 7,93 à 90~\%) avec une
+couverture correcte (0,803 et 0,901). Mais son score d'intervalle est le plus mauvais de tous, baseline
+médiane comprise : 10,53 à 80~\% et 12,32 à 90~\%. Il donne la même demi-largeur à tous les patients,
+donc des intervalles trop larges pour les séjours prévisibles et trop étroits pour les séjours
+incertains. Les patients qu'il manque sont manqués de beaucoup, et le score les pénalise. La
+section~\ref{sec:adaptativite} le montre.
+
+\section{Qualité des quantiles : la perte pinball}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    Modèle & $q_{0,05}$ & $q_{0,10}$ & $q_{0,50}$ & $q_{0,90}$ & $q_{0,95}$ \\
+    \midrule
+    \tableau{pinball_jitter}
+    \bottomrule
+  \end{tabular}
+  \caption{Perte pinball moyenne sur le test, par quantile (avec jitter). En gras, la meilleure valeur
+           de chaque colonne.}
+  \label{tab:pinball}
+\end{table}
+
+LightGBM a la plus faible perte pinball pour les cinq quantiles (tableau~\ref{tab:pinball}). Les écarts
+sont cependant petits : sur la médiane, 1,074 pour LightGBM, 1,081 pour NGBoost, 1,084 pour la QRF,
+1,087 pour la régression linéaire et le réseau, contre 1,126 pour la baseline médiane. Le classement par
+la perte pinball rejoint celui du score d'intervalle : la baseline médiane est loin derrière, les autres
+modèles sont groupés. Sans jitter, les valeurs sont un peu plus faibles et l'ordre change à la marge (la
+QRF est meilleure sur $q_{0,10}$), sans modifier la conclusion.
+
+\section{Adaptativité : CQR contre split conformal}
+\label{sec:adaptativite}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{largeurs.pdf}
+  \caption{Distribution des largeurs des intervalles à 80~\% sur les 14\,304 patients du test (LightGBM).}
+  \label{fig:largeurs}
+\end{figure}
+
+La différence entre CQR et split conformal se voit sur la distribution des largeurs
+(figure~\ref{fig:largeurs}). Le split conformal donne à presque tous les patients la même largeur,
+$2Q \approx 6{,}3$ jours ; seuls les patients dont l'intervalle touche la borne physique de 0,5 jour ont
+un intervalle plus court (écart-type des largeurs : 0,43 jour). Avec la CQR, la largeur va de 1,4 à
+11,5 jours (écart-type : 1,18 jour) : elle suit l'écart $\hat q_{0,90}(x) - \hat q_{0,10}(x)$ prédit
+pour chaque patient. Pour planifier des lits, c'est l'information utile : un intervalle étroit signale un
+séjour prévisible, un intervalle large un séjour incertain, à surveiller.
+
+\section{Couverture par sous-groupes}
+\label{sec:groupes}
+
+La garantie de la CQR est marginale (partie~\ref{ch:problematique}). Les tableaux~\ref{tab:groupes_age}
+et~\ref{tab:groupes_adm} montrent ce qu'elle devient dans chaque sous-groupe, pour LightGBM à 80~\%. La
+\og CQR Mondrian\fg{} calcule une constante conforme par groupe (partie~\ref{ch:conforme}).
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lrccccc@{}}
+    \toprule
+    Âge & Patients & Brut & Split & CQR & Mondrian (âge) & Mondrian (admission) \\
+    \midrule
+    \tableau{groupes_age}
+    \bottomrule
+  \end{tabular}
+  \caption{Couverture à 80~\% par tranche d'âge, LightGBM, test (cible 0,80).}
+  \label{tab:groupes_age}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lrccccc@{}}
+    \toprule
+    Type d'admission & Patients & Brut & Split & CQR & Mondrian (âge) & Mondrian (admission) \\
+    \midrule
+    \tableau{groupes_admission}
+    \bottomrule
+  \end{tabular}
+  \caption{Couverture à 80~\% par type d'admission, LightGBM, test (types d'au moins 50 patients).}
+  \label{tab:groupes_adm}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{groupes_age.pdf}
+  \caption{Couverture à 80~\% par tranche d'âge (LightGBM, test).}
+  \label{fig:groupes_age}
+\end{figure}
+
+\paragraph{Par âge.}
+Le split conformal est très inégal : il couvre trop les moins de 40 ans (0,873) et pas assez les 80 ans
+et plus (0,760). C'est la conséquence de sa largeur constante : la durée des patients âgés est plus
+dispersée. La CQR réduit fortement ces écarts : de 0,784 à 0,803 selon la tranche. Les 80 ans et plus
+restent le groupe le moins bien couvert (0,784). La CQR Mondrian par âge le remonte à 0,791, au prix de
+constantes estimées sur moins de patients, donc plus instables ; elle surcouvre au contraire les moins
+de 40 ans (0,814).
+
+\paragraph{Par type d'admission.}
+Pour les trois types principaux (urgence, programmée, urgent), qui représentent 89~\% du test, la CQR
+est entre 0,798 et 0,801. Les écarts apparaissent dans les petits groupes de codes peu informatifs :
+\og NULL\fg{} (0,773, 886 patients) et \og non renseignée\fg{} (0,724, 58 patients). Sur des groupes aussi
+petits, la couverture mesurée est elle-même imprécise : pour 58 patients, son écart-type
+d'échantillonnage est d'environ 0,05. La CQR Mondrian par type d'admission ne corrige pas le groupe
+\og NULL\fg{} (0,755) : un groupe aux durées atypiques n'est pas forcément mieux servi par une constante
+propre.
+
+\paragraph{Ce qu'on retient.}
+La CQR tient la couverture en moyenne et réduit nettement les inégalités entre sous-groupes par rapport
+au split conformal, sans les supprimer. Aucune méthode ne garantit 80~\% dans chaque groupe : c'est la
+limite connue de toute garantie marginale \cite{barber2021}.
+
+\section{L'effet des ex æquo : résultats sans jitter}
+\label{sec:sans_jitter}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+     & \multicolumn{2}{c}{Couverture} & \multicolumn{2}{c}{Largeur (j)} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    Modèle & Brut & CQR & Brut & CQR \\
+    \midrule
+    \tableau{sans_jitter_80}
+    \bottomrule
+  \end{tabular}
+  \caption{Intervalles à 80~\% sans jitter, sur la durée entière (test, cible 0,80).}
+  \label{tab:sans_jitter}
+\end{table}
+
+Sans jitter (tableau~\ref{tab:sans_jitter}), trois modèles ont exactement la même couverture avant et
+après CQR, et bien au-dessus de la cible : la baseline médiane (0,925), LightGBM (0,871) et la QRF
+(0,901). Ce n'est pas une sur-couverture voulue : leurs bornes prédites tombent sur des valeurs entières,
+et toutes les durées égales à une borne sont comptées comme couvertes. Beaucoup de scores conformes
+valent alors exactement 0, la constante de la CQR vaut 0, et la calibration ne change rien. Les modèles
+dont les quantiles ne sont pas entiers (régression linéaire, NGBoost, réseau) sont, eux, correctement
+recalés autour de 0,80. Le jitter lève ces ex æquo, d'où son usage pour les tableaux de référence.
+
+\section{Vérification sur données synthétiques}
+
+Sur le jeu synthétique hétéroscédastique, la vraie loi est connue (partie~\ref{ch:synthetique}). Deux
+contrôles sont donc possibles : la couverture, et l'écart entre le quantile prédit et le vrai quantile.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+     & \multicolumn{2}{c}{Couverture à 80~\%} & & Écart au vrai \\
+    \cmidrule(lr){2-3}
+    Modèle & Brut & CQR & Score CQR & $q_{0,50}$ (MAE) \\
+    \midrule
+    \tableau{synthetique}
+    \bottomrule
+  \end{tabular}
+  \caption{Jeu synthétique hétéroscédastique, test : couverture, score d'intervalle à 80~\% et erreur
+           absolue moyenne entre la médiane prédite et la vraie médiane.}
+  \label{tab:synthetique}
+\end{table}
+
+Après CQR, tous les modèles sont à 0,01 de la cible (de 0,791 à 0,799), y compris ceux qui étaient trop
+étroits avant calibration (LightGBM 0,779, NGBoost 0,773). Le réseau multi-quantiles est le plus proche
+de la vraie médiane (MAE 0,074) et a le meilleur score d'intervalle (4,26). Ici, contrairement au jeu
+réel, la baseline médiane est très loin (score 5,83, MAE 0,705) : quand les variables expliquent
+vraiment la durée, les modèles qui les utilisent font nettement mieux. La méthode fonctionne donc ;
+sur le jeu réel, le gain limité vient des variables disponibles, pas des méthodes.
+
+\section{Interprétabilité}
+\label{sec:interpretation}
+
+Pour comprendre ce qui pilote les prédictions, nous analysons le modèle LightGBM de la médiane avec deux
+méthodes complémentaires :
+\begin{itemize}
+  \item les \textbf{valeurs SHAP} \cite{lundberg2017}, calculées exactement pour les arbres par la fonction
+        \texttt{pred\_contrib} de LightGBM, sur le test : la contribution de chaque variable à la prédiction de
+        chaque patient, en jours. Nous rapportons la moyenne de leur valeur absolue ;
+  \item l'\textbf{importance par permutation} \cite{breiman2001} : on mélange une variable sur la
+        calibration et on mesure la hausse de l'erreur absolue moyenne de la médiane.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{interpretation.pdf}
+  \caption{Importance des variables pour la médiane prédite (LightGBM).}
+  \label{fig:interpretation}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    Variable & SHAP moyen (j) & Permutation (j) \\
+    \midrule
+    \tableau{interpretation}
+    \bottomrule
+  \end{tabular}
+  \caption{Importance des variables : impact SHAP moyen absolu sur le test, et hausse de l'erreur
+           absolue après permutation sur la calibration, en jours.}
+  \label{tab:interpretation}
+\end{table}
+
+Les deux méthodes s'accordent sur l'essentiel (figure~\ref{fig:interpretation},
+tableau~\ref{tab:interpretation}) : la \textbf{spécialité du médecin admettant} et l'\textbf{âge} sont
+les variables les plus importantes, devant l'assureur, la source d'admission et les séjours antérieurs.
+Les visites ambulatoires, les passages aux urgences, le sexe et l'origine ne comptent presque pas : les
+permuter ne change pas l'erreur. Le classement diffère à la marge (l'âge passe devant la spécialité avec
+SHAP), parce que SHAP répartit l'effet entre variables liées alors que la permutation mesure ce qui se
+perd quand une variable est brouillée. Ces résultats sont cohérents avec l'exploration : l'âge et la
+spécialité reflètent la gravité et le type de prise en charge, ce que les autres variables d'admission
+décrivent mal.
+
+\section{Discussion}
+
+\paragraph{Réponses aux questions du projet.}
+\begin{enumerate}
+  \item \emph{Les modèles avancés font-ils mieux que les baselines ?} Oui face à la baseline médiane
+        (score d'intervalle 9,65 contre 10,09 à 80~\%), mais à peine face à la régression quantile
+        linéaire (9,72). Avec les variables connues à l'admission, la durée de séjour reste en grande
+        partie imprévisible.
+  \item \emph{Les quantiles estimés donnent-ils la couverture annoncée ?} Pas toujours : de 0,784 à 0,798
+        à 80~\%, de 0,883 à 0,901 à 90~\% selon le modèle.
+  \item \emph{La CQR rétablit-elle la couverture ?} Oui, pour tous les modèles, à 0,01 près, avec une
+        hausse de largeur faible (0,1 jour pour LightGBM à 80~\%). Elle fait mieux que le split
+        conformal, plus étroit mais non adaptatif, dont le score d'intervalle est le plus mauvais.
+  \item \emph{La couverture est-elle tenue dans chaque sous-groupe ?} Approximativement pour les grands
+        groupes, pas pour tous : les 80 ans et plus (0,784) et les petits groupes d'admission restent en
+        dessous. La CQR Mondrian aide un peu pour l'âge, sans garantie.
+\end{enumerate}
+
+\paragraph{Le modèle retenu.}
+Pour l'application, nous retenons LightGBM avec CQR : meilleur score d'intervalle aux deux niveaux,
+meilleure perte pinball, couverture tenue, et intervalles adaptés au patient. La régression quantile
+linéaire avec CQR serait une alternative presque aussi bonne et plus simple à expliquer.
+
+\paragraph{Limites.}
+Les données datent de 1999 à 2008 et viennent d'hôpitaux américains : rien ne garantit que les
+résultats se transposent à un autre pays ou à une autre période. La garantie suppose que les nouveaux
+patients ressemblent à ceux de la calibration (échangeabilité) ; un changement de population
+demanderait une nouvelle calibration. Les résultats de référence portent sur la durée bruitée par le
+jitter. Enfin, NGBoost et le réseau n'ont pas été réglés finement, ce qui pourrait changer le classement
+à la marge. L'outil est une aide à la planification, pas un avis médical.

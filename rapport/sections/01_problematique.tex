@@ -1,0 +1,90 @@
+% Partie 1 : Problématique (Mohammed)
+\chapter{Problématique}
+\label{ch:problematique}
+
+\section{Pourquoi prévoir la durée de séjour}
+
+Prévoir la durée de séjour dès l'admission répond à trois besoins de l'hôpital :
+\begin{itemize}
+  \item \textbf{planifier les lits} : une durée estimée pour chaque patient admis permet d'anticiper
+        l'occupation des lits sur les jours suivants ;
+  \item \textbf{organiser les équipes} : savoir combien de séjours vont encore durer permet de répartir le
+        personnel avant le pic de charge ;
+  \item \textbf{repérer les séjours longs} : un séjour long mobilise davantage de soins ; le repérer à
+        l'admission permet de le suivre plus tôt.
+\end{itemize}
+Dans ces trois cas, la décision ne repose pas sur une durée unique mais sur une fourchette : un
+gestionnaire de lits doit savoir que tel patient restera \og probablement entre 2 et 6 jours\fg{}, et que
+cette fourchette est fiable.
+
+\section{La cible : une durée entière et asymétrique}
+
+La cible $Y$ est la durée du séjour, en jours entiers, de 1 à 14. Sa distribution est
+asymétrique (partie~\ref{ch:donnees}) : la médiane vaut 4 jours, la moitié centrale des séjours dure de
+2 à 6 jours, et une queue longue s'étend jusqu'à 14 jours. Deux conséquences guident nos choix :
+\begin{itemize}
+  \item une moyenne et un écart-type résument mal cette loi ; il vaut mieux décrire ses
+        \emph{quantiles}, d'où la régression quantile ;
+  \item la cible étant entière, beaucoup de durées sont exactement égales. Ces ex æquo faussent la
+        mesure de la couverture : une durée égale à une borne de l'intervalle compte comme couverte. Nous
+        les levons par un petit bruit uniforme sur $[-0{,}5\,;\,0{,}5]$, appelé \emph{jitter}
+        (section~\ref{sec:jitter}).
+\end{itemize}
+
+\section{Ce qu'on demande au modèle}
+
+Pour un patient décrit par ses variables d'admission $x$, le modèle doit fournir un intervalle
+$C(x) = [\lo(x)\,;\,\hi(x)]$ qui contient sa durée réelle $Y$ avec une probabilité au moins égale à
+$1-\alpha$ :
+\begin{equation}
+  \label{eq:garantie}
+  \P\bigl(Y \in C(X)\bigr) \;\geq\; 1-\alpha .
+\end{equation}
+Nous visons deux niveaux : 80~\% ($\alpha = 0{,}20$) et 90~\% ($\alpha = 0{,}10$). L'intervalle à 80~\%
+s'appuie sur les quantiles d'ordre 0,10 et 0,90, celui à 90~\% sur les quantiles 0,05 et 0,95. Le modèle
+prédit aussi la médiane (quantile 0,50) comme durée la plus probable.
+
+Trois exigences précisent le problème :
+\begin{enumerate}
+  \item \textbf{Une couverture tenue sur de nouvelles données.} La proportion de patients dont la durée
+        tombe dans l'intervalle doit être proche de $1-\alpha$ sur un jeu de test jamais utilisé, pas
+        seulement sur les données d'apprentissage.
+  \item \textbf{Sans hypothèse forte sur la loi.} Nous n'imposons ni loi normale des erreurs ni variance
+        constante. La prédiction conforme (partie~\ref{ch:conforme}) donne la garantie~\eqref{eq:garantie}
+        sous la seule hypothèse d'échangeabilité des données.
+  \item \textbf{Des intervalles utiles.} Un intervalle $[1\,;\,14]$ couvre tout le monde mais n'apprend
+        rien. À couverture égale, plus l'intervalle est étroit, mieux c'est ; il doit aussi s'adapter au
+        patient, plus large quand la durée est incertaine.
+\end{enumerate}
+
+\section{Une garantie marginale, pas individuelle}
+
+La garantie~\eqref{eq:garantie} est \emph{marginale} : la probabilité porte à la fois sur le patient et
+sur les données ayant servi à construire l'intervalle. Elle dit que, sur un grand nombre de nouveaux
+patients, environ 80~\% auront leur durée dans leur intervalle. Elle ne dit pas que chaque patient, ni
+chaque sous-groupe (par exemple les patients de plus de 80 ans), a 80~\% de chances d'être couvert. Une
+garantie conditionnelle exacte, $\P(Y \in C(X) \mid X = x) \geq 1-\alpha$ pour tout $x$, est impossible à
+obtenir sans hypothèse supplémentaire \cite{barber2021}. C'est pourquoi nous mesurons aussi la couverture
+par sous-groupes d'âge et de type d'admission (section~\ref{sec:groupes}).
+
+\section{Les questions du projet}
+
+Le projet répond aux questions suivantes :
+\begin{enumerate}
+  \item Avec les seules variables connues à l'admission, quelle part de l'incertitude sur la durée
+        peut-on expliquer ? Les modèles avancés font-ils mieux que des baselines simples ?
+  \item Les quantiles estimés par les modèles donnent-ils, seuls, la couverture annoncée ?
+  \item La CQR rétablit-elle la couverture nominale, et à quel coût en largeur ? Fait-elle mieux que le
+        \emph{split conformal} ?
+  \item La couverture est-elle tenue dans chaque sous-groupe d'âge et de type d'admission ?
+\end{enumerate}
+La chaîne de traitement qui y répond est la suivante :
+\begin{center}
+\small
+\begin{tabular}{@{}c@{\;$\rightarrow$\;}c@{\;$\rightarrow$\;}c@{\;$\rightarrow$\;}c@{}}
+\fbox{\parbox{2.9cm}{\centering Variables connues\\ à l'admission}} &
+\fbox{\parbox{2.9cm}{\centering Quantiles prédits\\ par les modèles}} &
+\fbox{\parbox{2.9cm}{\centering Calibration CQR\\ sur un jeu à part}} &
+\fbox{\parbox{2.9cm}{\centering Intervalle\\ à 80~\% ou 90~\%}}
+\end{tabular}
+\end{center}
