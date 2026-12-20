@@ -27,13 +27,13 @@ Prédire la **durée de séjour hospitalier** (`time_in_hospital`, en jours, de 
 pour une cible de 80 % ou 90 %, l'intervalle doit contenir la vraie durée dans la proportion annoncée,
 sans hypothèse forte sur la loi des erreurs.
 
-Le projet compare une **baseline simple** à **quatre modèles avancés**, chacun avec ses intervalles :
+Le projet compare une **baseline simple** à **quatre familles de modèles avancés**, chacun avec ses intervalles :
 
 | Famille | Modèles | Intervalles |
 |---|---|---|
 | Baselines | médiane globale ; régression quantile linéaire | brut, CQR, CQR Mondrian |
 | Arbres | LightGBM (quantiles 0,05 à 0,95), Quantile Regression Forest | brut, split conformal, CQR, CQR Mondrian |
-| Distributions | NGBoost (loi log-normale) | brut, CQR, CQR Mondrian |
+| Distributions | NGBoost (loi log-normale et loi normale) | brut, CQR, CQR Mondrian |
 | Réseau | Réseau multi-quantiles (numpy) | brut, CQR, CQR Mondrian |
 
 Les jeux **synthétiques** (trois scénarios, loi connue) servent à contrôler les méthodes.
@@ -52,7 +52,7 @@ DOI 10.24432/C5230J.
 
 ## Installation
 
-Python 3.11 ou plus récent.
+Testé avec Python 3.14.5 (Windows). Les versions des bibliothèques sont figées dans `requirements.txt` (`==`).
 
 ```bash
 python -m venv .venv
@@ -86,7 +86,7 @@ projet-ml/
 │       ├── ngboost_model.py   NGBoost log-normal (Ikram)
 │       ├── mlp_quantiles.py   réseau multi-quantiles, numpy (Ikram)
 │       └── encodage.py        one-hot des catégories, commun aux modèles d'Ikram
-├── tests/                     pytest : 22 tests (conformal, métriques, données, modèles, fuite, déploiement)
+├── tests/                     pytest : tests (conformal, métriques, données, modèles, fuite, déploiement)
 ├── notebooks/
 │   ├── 01_exploration.ipynb   analyse exploratoire, exécutée
 │   └── 02_arbres_salma.ipynb, 04_conformel_salma.ipynb   notebooks de Salma
@@ -134,19 +134,22 @@ apprises, que les moyennes sont celles du train, et que le test ne change pas un
 Depuis le dossier `projet-ml`, dans cet ordre :
 
 ```bash
-python -m pytest -q                          # 22 tests
+python -m pytest -q                          # tous les tests doivent passer
 
-# Synthétique (Ikram et Salma)
+# Synthétique (Ikram et Salma) : trois scénarios
 python main.py preparer  --jeu synth
-python verif_mapie.py
-python main.py entrainer --jeu synth_hetero --reglage
-python main.py ikram     --jeu synth_hetero
-python main.py baseline  --jeu synth_hetero
-python main.py conformel --jeu synth_hetero
+python verif_mapie.py                             # doit afficher « OK : même résultat que MAPIE »
+for sc in synth_constante synth_hetero synth_bornee; do
+    python main.py entrainer --jeu $sc
+    python main.py ikram     --jeu $sc
+    python main.py baseline  --jeu $sc
+    python main.py conformel --jeu $sc
+done
+python scripts/tableau_avant_apres.py             # écrit results/tableau_avant_apres_<scénario>.csv
 
 # Réel (Mohammed, Salma, Ikram)
 python main.py preparer  --jeu reel
-python main.py entrainer --jeu reel --reglage
+python main.py entrainer --jeu reel --reglage     # CV groupée, écrit results/meilleurs_parametres.json
 python main.py ikram     --jeu reel
 python main.py baseline  --jeu reel
 python main.py conformel --jeu reel
@@ -166,9 +169,12 @@ streamlit run app.py
 
 - `--reglage` lance la validation croisée groupée (LightGBM et QRF) et écrit `results/meilleurs_parametres.json`.
   Sans cette option, ces paramètres sont rechargés depuis ce fichier. Sans fichier, les réglages par défaut sont
-  utilisés. Les tableaux de ce README utilisent les réglages par défaut.
+  utilisés. **Les tableaux de ce README utilisent les paramètres réglés** (voir « Paramètres réglés »). La variante
+  `--jitter` réutilise le fichier du jeu de base.
 - `ikram`, `baseline` : pas de réglage, entraînement sur le train seulement.
 - Les graines sont fixées à 42. NGBoost et le réseau peuvent varier légèrement d'une machine à l'autre.
+- `python main.py ikram` entraîne NGBoost avec deux lois (log-normale et normale) et le réseau ; ils apparaissent
+  sous les noms `ngboost`, `ngboost_normal` et `mlp`.
 - `interpreter` (SHAP et permutation) ré-entraîne LightGBM avec les réglages par défaut.
 
 ## Méthodes
@@ -204,64 +210,126 @@ Dans `src/metrics.py` :
 - **Couverture par groupe** : couverture et largeur par tranche d'âge et par type d'admission
   (`results/couverture_groupes.csv`).
 
+## Paramètres réglés
+
+Réglage par validation croisée **groupée par patient**, sur le train uniquement, critère pinball. Le test et la
+calibration n'ont servi à aucun réglage. Fichier : `results/meilleurs_parametres.json`.
+
+**LightGBM** (un modèle par quantile) :
+
+| Quantile | learning_rate | n_estimators | num_leaves |
+|---|---|---|---|
+| 0.05 | 0.03 | 200 | 15 |
+| 0.1 | 0.03 | 500 | 63 |
+| 0.5 | 0.03 | 500 | 31 |
+| 0.9 | 0.03 | 200 | 31 |
+| 0.95 | 0.03 | 200 | 31 |
+
+**QRF** : `min_samples_leaf` = 20.
+
+## Croisement des quantiles
+
+LightGBM entraîne un modèle par quantile : rien n'empêche, pour un patient, un quantile bas de dépasser un
+quantile haut. Pourcentage de patients du test dont les quantiles se croisent **avant tri** :
+
+| Jeu | Croisement |
+|---|---|
+| Réel | 0,24 % |
+| Réel (jitter) | 0,65 % |
+| Synthétique constante | 1,45 % |
+| Synthétique hétéroscédastique | 1,27 % |
+| Synthétique bornée | 5,15 % |
+
+Ce taux est mesuré, puis les quantiles sont triés par patient (`io_utils.lire_predictions`). Les fichiers sont
+`results/<jeu>/croisement.txt`.
+
 ## Résultats
 
 ### Jeu réel, avec contrôle des ex æquo (`--jitter`), test de 14 304 séjours
 
-Couverture, largeur (en jours) et interval score sur le test. La baseline linéaire est en tête de liste
-pour la comparaison.
+Couverture, largeur (en jours) et interval score sur le test, paramètres réglés. `brut` = quantiles du modèle
+sans conformal, `split` = split conformal (LightGBM seulement), `cqr` = CQR. Les méthodes Mondrian sont dans
+`results/reel_jitter/tableau_conforme.csv`.
 
 | Modèle | Niveau | Méthode | Couverture | Largeur | Interval score |
 |---|---|---|---|---|---|
-| Baseline médiane | 80 % | CQR | 0,800 | 7,57 | 10,09 |
-| Baseline linéaire | 80 % | CQR | 0,796 | 7,16 | 9,73 |
-| LightGBM | 80 % | brut | 0,786 | 6,95 | 9,66 |
-| LightGBM | 80 % | CQR | 0,797 | 7,07 | 9,65 |
-| LightGBM | 80 % | split | 0,803 | 6,01 | 10,53 |
-| QRF | 80 % | CQR | 0,802 | 7,22 | 9,71 |
-| NGBoost | 80 % | CQR | 0,798 | 7,22 | 9,69 |
-| Réseau | 80 % | CQR | 0,800 | 7,17 | 9,80 |
-| Baseline médiane | 90 % | CQR | 0,896 | 9,91 | 11,61 |
-| Baseline linéaire | 90 % | CQR | 0,899 | 9,42 | 11,26 |
-| LightGBM | 90 % | CQR | 0,897 | 9,22 | 11,19 |
-| QRF | 90 % | brut | 0,901 | 9,46 | 11,27 |
-| NGBoost | 90 % | CQR | 0,900 | 9,90 | 11,36 |
-| Réseau | 90 % | CQR | 0,896 | 9,18 | 11,44 |
+| Baseline médiane | 80 % | brut | 0,795 | 7,52 | 10,09 |
+| Baseline médiane | 80 % | cqr | 0,800 | 7,57 | 10,09 |
+| Baseline linéaire | 80 % | brut | 0,791 | 7,10 | 9,73 |
+| Baseline linéaire | 80 % | cqr | 0,796 | 7,16 | 9,72 |
+| LightGBM | 80 % | brut | 0,783 | 6,94 | 9,67 |
+| LightGBM | 80 % | split | 0,803 | 6,02 | 10,51 |
+| LightGBM | 80 % | cqr | 0,797 | 7,09 | 9,66 |
+| QRF | 80 % | brut | 0,796 | 7,13 | 9,72 |
+| QRF | 80 % | cqr | 0,802 | 7,19 | 9,72 |
+| NGBoost (log-normale) | 80 % | brut | 0,784 | 7,06 | 9,70 |
+| NGBoost (log-normale) | 80 % | cqr | 0,798 | 7,22 | 9,69 |
+| NGBoost (normale) | 80 % | brut | 0,856 | 7,15 | 9,90 |
+| NGBoost (normale) | 80 % | cqr | 0,802 | 6,52 | 9,86 |
+| Réseau | 80 % | brut | 0,797 | 7,07 | 9,76 |
+| Réseau | 80 % | cqr | 0,800 | 7,10 | 9,76 |
+| Baseline médiane | 90 % | brut | 0,899 | 9,93 | 11,61 |
+| Baseline médiane | 90 % | cqr | 0,896 | 9,90 | 11,61 |
+| Baseline linéaire | 90 % | brut | 0,900 | 9,42 | 11,26 |
+| Baseline linéaire | 90 % | cqr | 0,899 | 9,42 | 11,26 |
+| LightGBM | 90 % | brut | 0,893 | 9,23 | 11,18 |
+| LightGBM | 90 % | split | 0,900 | 7,91 | 12,32 |
+| LightGBM | 90 % | cqr | 0,898 | 9,26 | 11,18 |
+| QRF | 90 % | brut | 0,899 | 9,36 | 11,31 |
+| QRF | 90 % | cqr | 0,900 | 9,37 | 11,31 |
+| NGBoost (log-normale) | 90 % | brut | 0,890 | 9,80 | 11,36 |
+| NGBoost (log-normale) | 90 % | cqr | 0,900 | 9,90 | 11,36 |
+| NGBoost (normale) | 90 % | brut | 0,917 | 8,43 | 11,77 |
+| NGBoost (normale) | 90 % | cqr | 0,899 | 7,93 | 12,11 |
+| Réseau | 90 % | brut | 0,895 | 9,24 | 11,33 |
+| Réseau | 90 % | cqr | 0,897 | 9,26 | 11,33 |
 
 **Lecture honnête.**
-- Toutes les méthodes CQR tiennent leur cible à ±0,01 près, y compris les baselines.
-- La **baseline médiane** est nettement moins bonne (interval score 10,09 à 80 % contre 9,65 pour LightGBM).
-  Elle sert de repère : elle montre ce que rapporte d'utiliser les variables.
-- La **baseline linéaire** est très proche des modèles avancés : 9,73 contre 9,65 à 80 %, et 11,26 contre 11,19
-  à 90 % pour LightGBM. Sur ce jeu, les modèles avancés n'apportent pas de gain net sur le score d'intervalle.
-  Leur intérêt tient surtout aux intervalles adaptatifs, qui s'élargissent pour les séjours incertains.
-- Le **split conformal** (LightGBM) donne les intervalles les plus étroits à 80 % (6,0 jours) avec une couverture
-  proche de la cible, mais il utilise la même demi-largeur pour tous les patients, alors que le CQR s'adapte.
-  Son interval score est plus mauvais (10,53 contre 9,65).
+- Le CQR ramène la couverture à la cible à ±0,01 près pour tous les modèles. Le brut s'en écarte surtout pour
+  LightGBM (0,783 à 80 %), NGBoost log-normale (0,784) et NGBoost normale (0,856).
+- La **baseline médiane** est nettement moins bonne (interval score 10,09 à 80 %, contre 9,66 pour LightGBM CQR).
+- La **baseline linéaire** est très proche des modèles avancés : 9,72 contre 9,66 à 80 %, et 11,26 contre 11,18
+  à 90 %. Sur ce jeu, les modèles avancés n'apportent pas de gain net sur le score d'intervalle. Leur intérêt
+  tient surtout aux intervalles adaptatifs.
+- Le **split conformal** (LightGBM) donne les intervalles les plus étroits (6,02 jours à 80 %), avec une couverture
+  proche de la cible, mais la même demi-largeur pour tous. Son interval score est plus mauvais (10,52 contre 9,66
+  à 80 % ; 12,32 contre 11,18 à 90 %).
+- **NGBoost normale** : la loi normale colle mal à une cible asymétrique. Le CQR rétablit la couverture, mais le
+  score reste le moins bon des modèles (9,86 à 80 %, 12,11 à 90 %).
+- Couverture par tranche d'âge (LightGBM, 80 %) : le CQR passe de 0,772 à 0,783 pour les 80 ans et plus, sans
+  atteindre 0,80 : la garantie est marginale. Détail : `results/reel_jitter/couverture_groupes.csv`.
 
-### Jeu réel, sans jitter (référence)
+Figure avant / après CQR : `results/reel_jitter/avant_apres_cqr.png`.
 
-Sans jitter, LightGBM brut et CQR donnent les mêmes bornes à 80 % (couverture 0,871 pour les deux) : c'est l'effet
-des ex æquo. Les autres modèles sont proches : NGBoost CQR 0,801 (largeur 7,22), réseau CQR 0,799 (7,15), QRF
-0,901 (7,21), régression linéaire CQR 0,796 (7,30). Fichiers : `results/tableau_conforme.csv`.
-
-### Pinball (jeu réel, sans jitter, test)
+### Pinball (jeu réel, jitter, test)
 
 | Modèle | q05 | q10 | q50 | q90 | q95 |
 |---|---|---|---|---|---|
-| LightGBM | 0,165 | 0,327 | 1,066 | 0,626 | 0,379 |
-| QRF | 0,165 | 0,325 | 1,068 | 0,627 | 0,381 |
-| NGBoost | 0,173 | 0,336 | 1,072 | 0,628 | 0,385 |
-| Réseau | 0,168 | 0,329 | 1,077 | 0,637 | 0,392 |
+| Baseline médiane | 0,182 | 0,347 | 1,126 | 0,662 | 0,399 |
+| Baseline linéaire | 0,180 | 0,340 | 1,087 | 0,632 | 0,384 |
+| LightGBM | 0,180 | 0,340 | 1,074 | 0,627 | 0,380 |
+| QRF | 0,180 | 0,341 | 1,082 | 0,631 | 0,385 |
+| NGBoost (log-normale) | 0,181 | 0,340 | 1,081 | 0,630 | 0,390 |
+| NGBoost (normale) | 0,231 | 0,367 | 1,121 | 0,632 | 0,400 |
+| Réseau | 0,182 | 0,343 | 1,086 | 0,634 | 0,385 |
 
-### Jeu synthétique `synth_hetero` (vraie loi connue)
+### Jeux synthétiques (vraie loi connue)
 
-Couverture à 80 % pour les méthodes CQR : LightGBM 0,798, réseau 0,799, NGBoost 0,792, QRF 0,795.
-MAE entre quantile prédit et vrai quantile (médiane) : réseau 0,074, NGBoost 0,098, QRF 0,122, LightGBM 0,141.
-Le réseau et NGBoost se rapprochent le mieux de la vraie loi, qui est log-normale.
+Tableaux avant / après CQR complets (80 et 90 %) : `results/tableau_avant_apres_<scénario>.csv`.
+
+**`synth_constante`** (constante), couverture à 80 % avant → après CQR : LightGBM 0,781 → 0,798, QRF 0,800 → 0,796, NGBoost (log-normale) 0,768 → 0,799, Réseau 0,796 → 0,797.
+
+**`synth_hetero`** (hétéroscédastique), couverture à 80 % avant → après CQR : LightGBM 0,779 → 0,798, QRF 0,802 → 0,795, NGBoost (log-normale) 0,773 → 0,792, Réseau 0,796 → 0,799.
+
+**`synth_bornee`** (bornée), couverture à 80 % avant → après CQR : LightGBM 0,877 → 0,877, QRF 0,922 → 0,922, NGBoost (log-normale) 0,783 → 0,788, Réseau 0,825 → 0,798.
+
+Sur `synth_hetero`, MAE entre quantile prédit et vrai quantile (médiane) : NGBoost log-normale 0,098, baseline
+linéaire 0,098, QRF 0,122, réseau 0,131, LightGBM 0,141 (`results/synth_hetero/ecart_vrais_quantiles.csv`).
+Sur `synth_bornee`, les ex æquo font coïncider brut et CQR pour LightGBM et QRF (couverture 0,877 et 0,922 à
+80 %) : c'est le cas que `--jitter` corrige.
 
 Les tableaux complets sont dans `results/` (`tableau_conforme.csv`, `tableau_pinball.csv`,
-`couverture_groupes.csv`), `results/reel_jitter/` pour le jitter, `results/synth_hetero/` pour le synthétique.
+`couverture_groupes.csv`), `results/reel_jitter/` pour le jitter, `results/<scénario>/` pour le synthétique.
 
 ## Exploration des données
 
@@ -315,8 +383,8 @@ python main.py deployer --jeu reel --jitter   # crée models/modele_app.joblib
 streamlit run app.py                           # ouvre l'application dans le navigateur
 ```
 
-- Le modèle déployé est LightGBM entraîné sur le train. Les constantes CQR (Q) viennent de la calibration
-  (avec le jitter : 0,057 à 80 %, 0,031 à 90 %). Le test n'intervient pas.
+- Le modèle déployé est LightGBM entraîné sur le train, avec les paramètres réglés. Les constantes CQR (Q) viennent
+  de la calibration (affichées par `deployer`). Le test n'intervient pas.
 - La logique de prédiction est dans `src/deploiement.py` (`predire`), testée dans `tests/test_deploiement.py`.
   L'application n'en fait qu'appeler la fonction.
 - Une garantie de couverture à 80 % vaut en moyenne sur l'ensemble des patients, pas pour un patient donné.
@@ -337,7 +405,7 @@ streamlit run app.py                           # ouvre l'application dans le nav
 
 - **Mohammed BENLAMINE** : données (`src/data.py`), métriques (`src/metrics.py`), étape 1 (baselines),
   étape 5 (comparaison finale), assemblage du rapport.
-- **Salma SAMADI** : LightGBM, QRF, split conformal, CQR et CQR Mondrian (`src/conformal.py`), README initial.
+- **Salma SAMADI** : LightGBM, QRF, split conformal, CQR et CQR Mondrian (`src/conformal.py`), réglage par validation croisée groupée, README et reproductibilité.
 - **Ikram MOUDNIBI** : jeux synthétiques (`src/synthetic.py`), NGBoost, réseau multi-quantiles,
   assemblage des diapositives.
 
@@ -354,5 +422,5 @@ streamlit run app.py                           # ouvre l'application dans le nav
   statsmodels) : le résultat est utilisable, mais pas parfaitement convergé.
 - Le réseau multi-quantiles est écrit en numpy pur (PyTorch n'était pas disponible dans l'environnement de
   travail). Ses réglages sont fixes, sans recherche d'hyperparamètres.
-- NGBoost et le réseau ne sont pas réglés. Un réglage par validation croisée groupée sur le train pourrait
+- Seuls LightGBM et QRF sont réglés. NGBoost et le réseau ne le sont pas. Un réglage par validation croisée groupée sur le train pourrait
   changer le classement.
