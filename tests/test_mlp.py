@@ -54,3 +54,24 @@ def test_quantiles_non_croises_et_apprentissage():
     assert (np.diff(Q, axis=1) >= 0).all()
     # la perte finale doit être meilleure que celle d'un réseau qui n'a pas appris
     assert m.perte_train_ < MLPQuantiles(epochs=0).fit(X, y).perte_train_
+
+
+def test_early_stopping_s_arrete_et_restaure():
+    rng = np.random.default_rng(4)
+    n = 1200
+    X = pd.DataFrame({"A": rng.uniform(20, 90, n), "U": rng.binomial(1, 0.4, n)})
+    y = np.exp(0.8 + 0.01 * X.A + 0.3 * X.U + 0.3 * rng.normal(size=n))
+    m = MLPQuantiles(epochs=200, patience=3).fit(X, y)
+    assert 1 <= m.epoque_retenue_ <= len(m.historique_) < 200       # arrêt avant le maximum
+    meilleure = min(v for _, v in m.historique_)
+    assert abs(m.perte_val_ - meilleure) < 1e-9                      # meilleurs poids restaurés
+
+
+def test_validation_par_patient_sans_fuite():
+    rng = np.random.default_rng(5)
+    n = 600
+    patients = rng.integers(0, 150, n)                               # plusieurs séjours par patient
+    m = MLPQuantiles(val_frac=0.2)
+    i_app, i_val = m._separer_validation(n, patients, np.random.default_rng(0))
+    assert set(patients[i_app]).isdisjoint(set(patients[i_val]))
+    assert len(i_val) > 0 and len(i_app) + len(i_val) == n
