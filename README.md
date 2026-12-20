@@ -42,11 +42,9 @@ Les jeux **synthétiques** (trois scénarios, loi connue) servent à contrôler 
 
 Jeu **« Diabetes 130-US Hospitals for Years 1999-2008 »** (UCI, id 296, licence CC BY 4.0).
 
-1. Ouvrir la page : https://archive.ics.uci.edu/dataset/296/diabetes+130-us+hospitals+for+years+1999-2008
-2. Cliquer sur **Download** (fichier `diabetes+130-us+hospitals+for+years+1999-2008.zip`, 3 Mo).
-3. Extraire `diabetic_data.csv` et le placer dans **`data/raw/diabetic_data.csv`**.
-
-Le fichier fait 101 766 séjours et 50 colonnes (19 Mo). Il n'est pas versionné (`data/` est ignoré par git).
+Le fichier est **inclus dans le dépôt** : `data/raw/diabetic_data.csv` (101 766 séjours, 50 colonnes, 19 Mo)
+et `data/raw/IDS_mapping.csv`. Rien à télécharger. Source : https://archive.ics.uci.edu/dataset/296/diabetes+130-us+hospitals+for+years+1999-2008
+Les fichiers générés (`data/splits/`, `results/`) restent ignorés par git.
 Les valeurs `?` désignent les manquantes. Citation : Strack et al., *BioMed Research International*, 2014 ;
 DOI 10.24432/C5230J.
 
@@ -89,12 +87,12 @@ projet-ml/
 ├── tests/                     pytest : tests (conformal, métriques, données, modèles, fuite, déploiement)
 ├── notebooks/
 │   ├── 01_exploration.ipynb   analyse exploratoire, exécutée
-│   └── 02_arbres_salma.ipynb, 04_conformel_salma.ipynb   notebooks de Salma
+│   └── 02_arbres_salma.ipynb, 03_conformel_salma.ipynb   notebooks de Salma
 ├── figures/                   figures de l'exploration et de l'interprétabilité
 ├── models/
 │   └── modele_app.joblib      modèle déployé dans l'application (LightGBM + constantes CQR)
 ├── data/
-│   ├── raw/                   diabetic_data.csv (à placer, non versionné)
+│   ├── raw/                   diabetic_data.csv, IDS_mapping.csv (inclus)
 │   └── splits/                train, calib, test (générés par preparer)
 └── results/                   prédictions, intervalles, tableaux, interprétabilité (générés)
 ```
